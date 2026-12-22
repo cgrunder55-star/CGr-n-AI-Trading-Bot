@@ -1,0 +1,47 @@
+Python
+
+from config import (
+    RISK_PER_TRADE,
+    STOP_LOSS_PERCENT,
+    TAKE_PROFIT_PERCENT,
+    MAX_OPEN_TRADES
+)
+
+
+def calculate_position_size(balance, entry_price):
+    if balance <= 0 or entry_price <= 0:
+        return 0
+
+    risk_amount = balance * RISK_PER_TRADE
+    stop_distance = entry_price * STOP_LOSS_PERCENT
+
+    if stop_distance <= 0:
+        return 0
+
+    position_size = risk_amount / stop_distance
+
+    return position_size
+
+
+def calculate_stop_loss(entry_price, direction):
+    if direction == "BUY":
+        return entry_price * (1 - STOP_LOSS_PERCENT)
+
+    if direction == "SELL":
+        return entry_price * (1 + STOP_LOSS_PERCENT)
+
+    return None
+
+
+def calculate_take_profit(entry_price, direction):
+    if direction == "BUY":
+        return entry_price * (1 + TAKE_PROFIT_PERCENT)
+
+    if direction == "SELL":
+        return entry_price * (1 - TAKE_PROFIT_PERCENT)
+
+    return None
+
+
+def can_open_trade(open_trades):
+    return open_trades < MAX_OPEN_TRADES
