@@ -1,112 +1,176 @@
 Python
 
 import json
+import time
+import urllib.parse
 import urllib.request
-from datetime import datetime, timezone
 
-# CGrun AI Trading Bot
-# Version 0.1 - DEMO MODE ONLY
+from config import SYMBOL, INTERVAL
 
-SYMBOL = "BTCUSDT"
-INTERVAL = "1h"
-STARTING_BALANCE = 1000.00
+
+BASE_URL = "https://api.luno.com/api/exchange/1/candles"
+
+CANDLE_DURATION = {
+    "1h": 3600,
+    "4h": 14400,
+    "1d": 86400
+}
 
 
 def get_market_data():
-    url = (
-        "https://api.binance.com/api/v3/klines"
-        f"?symbol={SYMBOL}&interval={INTERVAL}&limit=100"
-    )
+
+    if INTERVAL not in CANDLE_DURATION:
+        raise ValueError("Unsupported candle interval")
+
+    duration = CANDLE_DURATION[INTERVAL]
+
+    now = int(time.time() * 1000)
+    since = now - (120 * duration * 1000)
+
+    params = urllib.parse.urlencode({
+        "pair": SYMBOL,
+        "since": since,
+        "duration": duration
+    })
+
+    url = f"{BASE_URL}?{params}"
 
     request = urllib.request.Request(
         url,
-        headers={"User-Agent": "CGrunTradingBot/0.1"}
+        headers={
+            "User-Agent": "CGrunAITrader/1.0"
+        }
     )
 
-    with urllib.request.urlopen(request, timeout=15) as response:
-        return json.loads(response.read().decode())
+    with urllib.request.urlopen(
+        request,
+        timeout=20
+    ) as response:
+
+        data = json.loads(
+            response.read().decode("utf-8")
+        )
+
+    candles = data.get("candles", [])
+
+    if not isinstance(candles, list):
+        raise ValueError("Invalid candle data")
+
+    # Only use completed candles.
+    completed = [
+        candle for candle in candles
+        if int(candle["timestamp"])
+        + duration * 1000 <= now
+    ]
+
+    if len(completed) < 51:
+        raise ValueError(
+            "Not enough completed candles for analysis"
+        )
+
+    return completed
 
 
 def calculate_ema(prices, period):
-    multiplier = 2 / (period + 1)
-    ema = prices[0]
 
-    for price in prices[1:]:
-        ema = (price * multiplier) + (
-            ema * (1 - multiplier)
+    if len(prices) < period:
+        raise ValueError("Insufficient EMA data")
+
+    multiplier = 2 / (period + 1)
+
+    ema = sum(prices[:period]) / period
+
+    for price in prices[period:]:
+        ema = (
+            price * multiplier
+            + ema * (1 - multiplier)
         )
 
     return ema
 
 
 def calculate_rsi(prices, period=14):
+
+    if len(prices) < period + 1:
+        raise ValueError("Insufficient RSI data")
+
     changes = [
         prices[i] - prices[i - 1]
         for i in range(1, len(prices))
     ]
 
-    gains = [max(change, 0) for change in changes]
-    losses = [max(-change, 0) for change in changes]
+    gains = [
+        max(change, 0)
+        for change in changes
+    ]
 
-    avg_gain = sum(gains[-period:]) / period
-    avg_loss = sum(losses[-period:]) / period
+    losses = [
+        max(-change, 0)
+        for change in changes
+    ]
+
+    avg_gain = sum(gains[:period]) / period
+    avg_loss = sum(losses[:period]) / period
+
+    for i in range(period, len(changes)):
+
+        avg_gain = (
+            avg_gain * (period - 1) + gains[i]
+        ) / period
+
+        avg_loss = (
+            avg_loss * (period - 1) + losses[i]
+        ) / period
 
     if avg_loss == 0:
-        return 100.0
+        return 100.0 if avg_gain > 0 else 50.0
 
     rs = avg_gain / avg_loss
+
     return 100 - (100 / (1 + rs))
 
 
 def analyse_market():
+
     candles = get_market_data()
-    prices = [float(candle[4]) for candle in candles]
 
-    current_price = prices[-1]
-    ema_fast = calculate_ema(prices[-50:], 20)
-    ema_slow = calculate_ema(prices[-50:], 50)
-    rsi = calculate_rsi(prices)
+    prices = [
+        float(candle["close"])
+        for candle in candles
+    ]
 
-    if ema_fast > ema_slow and 40 < rsi < 70:
-        signal = "BUY SIGNAL"
-    elif ema_fast < ema_slow and rsi > 30:
-        signal = "SELL SIGNAL"
-    else:
-        signal = "WAIT"
+    if not all(
+        price > 0 and price < float("inf")
+        for price in prices
+    ):
+        raise ValueError("Invalid market prices")
 
-    return current_price, ema_fast, ema_slow, rsi, signal
+    ema_fast = calculate_ema(prices, 20)
+    ema_slow = calculate_ema(prices, 50)
 
+    rsi = calculate_rsi(prices, 14)
 
-def main():
-    print("=" * 45)
-    print("       CGrun AI TRADING BOT")
-    print("=" * 45)
-
-    print("MODE: DEMO ONLY")
-    print("Market:", SYMBOL)
-    print("Time:", datetime.now(timezone.utc))
-
-    try:
-        price, fast, slow, rsi, signal = analyse_market()
-
-        print("-" * 45)
-        print(f"BTC PRICE: ${price:.2f}")
-        print(f"EMA 20: {fast:.2f}")
-        print(f"EMA 50: {slow:.2f}")
-        print(f"RSI: {rsi:.2f}")
-        print("-" * 45)
-
-        print("MARKET ANALYSIS:", signal)
-        print("Virtual starting balance:",
-              f"${STARTING_BALANCE:.2f}")
-
-        print("-" * 45)
-        print("No real trades have been placed.")
-        print("Waiting for further development.")
-
-    except Exception as error:
-        print("Market data error:", error)
+    return {
+        "symbol": SYMBOL,
+        "interval": INTERVAL,
+        "current_price": prices[-1],
+        "ema_fast": ema_fast,
+        "ema_slow": ema_slow,
+        "rsi": rsi,
+        "candles_count": len(candles),
+        "last_candle_time": candles[-1]["timestamp"]
+    }
 
 
 if __name__ == "__main__":
-    main()
+
+    print("CGrün AI Trader - DEMO MODE")
+
+    try:
+        market = analyse_market()
+
+        for key, value in market.items():
+            print(f"{key}: {value}")
+
+    except Exception as error:
+        print("Market analysis error:", error)
