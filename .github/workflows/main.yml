@@ -2,7 +2,7 @@ YAML
 
 name: CGrun Bot Checks
 
-on:
+"on":
   push:
     branches:
       - main
