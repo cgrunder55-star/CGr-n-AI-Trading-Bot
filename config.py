@@ -1,7 +1,7 @@
 Python
 # CGrün AI Trading Bot Configuration
 
-SYMBOL = "BTCUSDT"
+SYMBOL = ""
 INTERVAL = "1h"
 
 STARTING_BALANCE = 1000.00
