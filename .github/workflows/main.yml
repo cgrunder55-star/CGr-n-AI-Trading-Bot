@@ -31,3 +31,6 @@ jobs:
 
       - name: Run trading bot tests
         run: python -m unittest -v
+
+      - name: Test Luno public market connection
+        run: python test_market.py
